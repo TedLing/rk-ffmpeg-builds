@@ -1,0 +1,128 @@
+name: Build ffmpeg-rockchip (aarch64)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ffmpeg_branch:
+        description: "ffmpeg-rockchip 分支"
+        type: choice
+        default: "9.1"
+        options:
+          - "9.1"
+          - "master"
+          - "8.1"
+      build_profile:
+        description: "构建档位：full=编解码齐全（默认）/ minimal=仅 rkmpp+rkrga"
+        type: choice
+        default: "full"
+        options:
+          - "full"
+          - "minimal"
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ inputs.ffmpeg_branch || '9.1' }}-${{ inputs.build_profile || 'full' }}
+  cancel-in-progress: false
+
+env:
+  FFMPEG_BRANCH: ${{ inputs.ffmpeg_branch || '9.1' }}
+  BUILD_PROFILE: ${{ inputs.build_profile || 'full' }}
+  MPP_COMMIT: 848b885f95587994a53216e435f650041a894e31
+  RGA_COMMIT: 1d330cc28551943bed3380261a5a9c6fbd58ff53
+  DAV1D_TAG: "1.6.0"
+  SVTAV1_TAG: "v4.3.1"
+  HARFBUZZ_TAG: "15.2.0"
+  LIBUNIBREAK_TAG: "libunibreak_8_0_1"
+
+jobs:
+  build:
+    name: build (${{ inputs.build_profile || 'full' }}, debian trixie arm64)
+    runs-on: ubuntu-24.04-arm
+    container: debian:trixie
+    timeout-minutes: 180
+    steps:
+      - name: Install toolchain and static dev packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates curl git xz-utils \
+            build-essential pkg-config cmake meson ninja-build nasm \
+            libdrm-dev \
+            libx264-dev libx265-dev libxvidcore-dev libvpx-dev libaom-dev \
+            libwebp-dev libsharpyuv-dev libzimg-dev libopenjp2-7-dev \
+            libopus-dev libvorbis-dev libogg-dev libmp3lame-dev \
+            libass-dev libfreetype-dev libfontconfig-dev libfribidi-dev \
+            libssl-dev zlib1g-dev libbz2-dev liblzma-dev libzstd-dev \
+            libsrt-openssl-dev libnuma-dev \
+            libpng-dev libexpat1-dev libbrotli-dev
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Restore static prefix cache
+        uses: actions/cache@v4
+        with:
+          path: .build/prefix
+          key: prefix-v3-${{ env.BUILD_PROFILE }}-${{ env.MPP_COMMIT }}-${{ env.RGA_COMMIT }}-${{ env.DAV1D_TAG }}-${{ env.SVTAV1_TAG }}-${{ env.HARFBUZZ_TAG }}-${{ env.LIBUNIBREAK_TAG }}
+
+      - name: Build ffmpeg + ffprobe
+        run: bash scripts/build-ffmpeg-rockchip.sh
+
+      - name: Smoke test
+        run: |
+          ./dist/ffmpeg -version | head -2
+          ./dist/ffmpeg -hide_banner -loglevel error \
+            -f lavfi -i testsrc=size=320x180:rate=10 -t 1 -c:v mpeg4 -y /tmp/smoke.mp4
+          ./dist/ffprobe -v error -show_entries stream=codec_name,width,height -of csv=p=0 /tmp/smoke.mp4
+          if ./dist/ffmpeg -hide_banner -encoders 2>/dev/null | grep -qw libx264; then
+            ./dist/ffmpeg -hide_banner -loglevel error \
+              -f lavfi -i testsrc=size=320x180:rate=10 -t 1 \
+              -f lavfi -i sine=frequency=440:sample_rate=48000 -t 1 \
+              -c:v libx264 -preset veryfast -c:a aac -y /tmp/smoke_h264.mp4
+            ./dist/ffprobe -v error -show_entries stream=codec_name,width,height -of csv=p=0 /tmp/smoke_h264.mp4
+          fi
+
+      - name: Collect failure log
+        if: failure()
+        run: |
+          mkdir -p dist
+          {
+            echo "run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "ref: $GITHUB_REF"
+            echo "--- .build/build.log ---"
+            cat .build/build.log 2>/dev/null || echo "no build.log"
+          } > dist/build-failure.log
+
+      - name: Publish failure log (anonymous readable)
+        if: failure()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: debug-${{ inputs.ffmpeg_branch || '9.1' }}-${{ inputs.build_profile || 'full' }}
+          name: ${{ format('debug log {0} {1}', inputs.ffmpeg_branch || '9.1', inputs.build_profile || 'full') }}
+          prerelease: true
+          files: dist/build-failure.log
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-rockchip-${{ env.FFMPEG_BRANCH }}-${{ env.BUILD_PROFILE }}-aarch64
+          path: dist/
+          if-no-files-found: error
+
+      - name: Publish release assets
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ format('build-{0}-{1}', inputs.ffmpeg_branch || '9.1', inputs.build_profile || 'full') }}
+          name: ${{ format('ffmpeg-rockchip {0} {1} (aarch64)', inputs.ffmpeg_branch || '9.1', inputs.build_profile || 'full') }}
+          prerelease: true
+          files: |
+            dist/ffmpeg
+            dist/ffprobe
+            dist/SHA256SUMS
+            dist/BUILD_INFO.txt
