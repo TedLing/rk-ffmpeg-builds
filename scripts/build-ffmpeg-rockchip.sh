@@ -324,6 +324,7 @@ if [ "$BUILD_PROFILE" = "full" ]; then
     "libvorbis vorbis"
     "libmp3lame lame"
     "libass libass"
+    "libharfbuzz harfbuzz"
     "libfreetype freetype2"
     "libfontconfig fontconfig"
     "libfribidi fribidi"
@@ -498,9 +499,10 @@ if [ "$BUILD_PROFILE" = "full" ]; then
       libzimg)        check_has -filters zscale ;;
       libass)         check_has -filters subtitles ;;
       libfreetype)    check_has -filters drawtext ;;
-      libopenjpeg)    check_has -decoders libopenjpeg ;;
+      libopenjpeg)    check_has -encoders libopenjpeg ;;   # 新版本仅保留编码器，解码由原生 jpeg2000 提供
       libxvid)        check_has -encoders libxvid ;;
-      libdrm|libfreetype|libfontconfig|libfribidi|zlib|bzlib|lzma) : ;;
+      libfreetype|libharfbuzz) check_has -filters drawtext ;;
+      libdrm|libfontconfig|libfribidi|zlib|bzlib|lzma) : ;;
       *) ;;
     esac
   done
