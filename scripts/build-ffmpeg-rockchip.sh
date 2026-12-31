@@ -452,8 +452,11 @@ fi
 echo "ok: ldd audit (glibc-only)"
 
 ff_has() { # $1 = -encoders/-decoders/-filters/-protocols/-hwaccels/-demuxers, $2 = 名称
-  "$FF" -hide_banner "$1" 2>/dev/null \
-    | grep -qE "(^|[[:space:]])${2}([[:space:]]|$)"
+  # 注意：不能写成 `"$FF" ... | grep -q`。脚本开了 pipefail，grep -q 命中即退出会让
+  # ffmpeg 收到 SIGPIPE（退出码 141），管道整体被判为失败，产生假阴性。
+  local out
+  out="$("$FF" -hide_banner "$1" 2>/dev/null)" || return 1
+  [[ "$out" =~ (^|[[:space:]])${2}([[:space:]]|$) ]]
 }
 check_has() { # $1 = 列表选项, $2 = 名称
   if ff_has "$1" "$2"; then
@@ -509,7 +512,7 @@ fi
 {
   echo "built_at_utc: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "host: $(uname -srm)"
-  echo "compiler: $(gcc --version | head -1)"
+  echo "compiler: $(gcc --version | sed -n '1p')"
   echo "build_profile: ${BUILD_PROFILE}"
   echo "ffmpeg_rockchip_branch: ${FFMPEG_BRANCH}"
   echo "ffmpeg_rockchip_commit: ${FF_REV}"
@@ -524,7 +527,7 @@ fi
   echo "--- ldd ffmpeg ---"
   printf '%s\n' "${LDD_OUT}"
   echo "--- ffmpeg -version ---"
-  "${DIST}/ffmpeg" -version | head -20
+  "${DIST}/ffmpeg" -version | sed -n '1,20p'
   echo "--- ffmpeg -buildconf ---"
   "${DIST}/ffmpeg" -hide_banner -buildconf 2>/dev/null || true
 } > "${DIST}/BUILD_INFO.txt"
