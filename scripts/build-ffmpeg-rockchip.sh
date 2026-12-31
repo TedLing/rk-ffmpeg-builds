@@ -392,7 +392,7 @@ FF_REV="$(checkout_pinned "$FFMPEG_REPO" "$FF_DIR" "$FFMPEG_BRANCH" "$FFMPEG_BRA
 
 cd "$FF_DIR"
 make distclean >/dev/null 2>&1 || true
-./configure \
+if ! ./configure \
   --prefix="$PREFIX" \
   --arch=aarch64 \
   --target-os=linux \
@@ -408,7 +408,14 @@ make distclean >/dev/null 2>&1 || true
   --disable-ffplay \
   --extra-cflags="-I${PREFIX}/include" \
   --extra-ldflags="-L${PREFIX}/lib -static-libstdc++" \
-  --extra-libs="-lstdc++ -lm -ldl -lpthread"
+  --extra-libs="-lstdc++ -lm -ldl -lpthread"; then
+  log "configure failed: dumping diagnostics"
+  echo "--- pkg-config --cflags --libs --static libass ---" >&2
+  pkg-config --cflags --libs --static libass >&2 || true
+  echo "--- tail of ffbuild/config.log ---" >&2
+  tail -n 120 ffbuild/config.log >&2 || true
+  exit 1
+fi
 
 make -j"$(nproc)"
 
