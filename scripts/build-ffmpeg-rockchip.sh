@@ -192,9 +192,13 @@ if [ "$BUILD_PROFILE" = "full" ]; then
       fetch_tarball adah1972/libunibreak "$LIBUNIBREAK_TAG" libunibreak
       cd "${SRC}/libunibreak"
       rm -rf obj && mkdir -p obj
-      for f in src/*.c; do
-        case "$f" in *tests*) continue ;; esac
-        gcc -O2 -fPIC -Isrc -c "$f" -o "obj/$(basename "$f" .c).o"
+      # 源文件清单与上游 src/Makefile.am 的 libunibreak_la_SOURCES 一致。
+      # 不能 glob src/*.c：eastasianwidthdata.c / emojidata.c / *_data.c 是
+      # 替代数据变体，与 def 版重复定义同一符号（ub_is_op_east_asian 等），
+      # 静态链接时报 multiple definition。
+      for f in unibreakbase unibreakdef linebreak linebreakdata linebreakdef \
+               eastasianwidthdef emojidef graphemebreak wordbreak; do
+        gcc -O2 -fPIC -Isrc -c "src/${f}.c" -o "obj/${f}.o"
       done
       ar rcs "${PREFIX}/lib/libunibreak.a" obj/*.o
       install -m 644 src/*.h "${PREFIX}/include/"
